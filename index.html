@@ -93,17 +93,51 @@
         <div style="text-align: center; padding-bottom: 40px;"><button onclick="resetAllData()" style="color:var(--red); background:none; border:none; font-size:14px;">Сброс данных</button></div>
     </div>
 
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
+
     <script>
+        // Инициализация Firebase
+        const firebaseConfig = {
+            databaseURL: "https://alpah-f6d4f-default-rtdb.firebaseio.com/"
+        };
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.database();
+
         let currentTable = null;
         let activeDate = new Date().toISOString().split('T')[0];
         let isEditMode = false;
 
+        // Функции для работы с данными (теперь с облаком)
         function getGuests() { return JSON.parse(localStorage.getItem('alpha_guests') || '[]'); }
-        function setGuests(data) { localStorage.setItem('alpha_guests', JSON.stringify(data)); }
+        function setGuests(data) { 
+            localStorage.setItem('alpha_guests', JSON.stringify(data)); 
+            db.ref('guests').set(data); // Отправка в Firebase
+        }
         function getAttendance() { return JSON.parse(localStorage.getItem('alpha_attendance') || '[]'); }
-        function setAttendance(data) { localStorage.setItem('alpha_attendance', JSON.stringify(data)); }
+        function setAttendance(data) { 
+            localStorage.setItem('alpha_attendance', JSON.stringify(data)); 
+            db.ref('attendance').set(data); // Отправка в Firebase
+        }
 
-        function init() { updateDateLabel(); renderGrid(); }
+        // Синхронизация: слушаем изменения в базе данных
+        function syncWithFirebase() {
+            db.ref('/').on('value', (snapshot) => {
+                const data = snapshot.val();
+                if (data) {
+                    if (data.guests) localStorage.setItem('alpha_guests', JSON.stringify(data.guests));
+                    if (data.attendance) localStorage.setItem('alpha_attendance', JSON.stringify(data.attendance));
+                    renderGrid();
+                    if(currentTable) renderGuestList();
+                }
+            });
+        }
+
+        function init() { 
+            updateDateLabel(); 
+            renderGrid(); 
+            syncWithFirebase(); 
+        }
 
         function updateDateLabel() {
             const label = document.getElementById('dateBtnLabel');
@@ -133,7 +167,17 @@
             document.getElementById('modal-table').classList.add('active');
         }
 
-        function closeModal(id) { document.getElementById(id).classList.remove('active'); if(id === 'modal-table') renderGrid(); }
+        function toggleEditMode() {
+            isEditMode = !isEditMode;
+            document.getElementById('editBtn').innerText = isEditMode ? "Готово" : "Изм.";
+            renderGuestList();
+        }
+
+        function closeModal(id) { 
+            document.getElementById(id).classList.remove('active'); 
+            currentTable = null;
+            if(id === 'modal-table') renderGrid(); 
+        }
 
         function renderGuestList() {
             const container = document.getElementById('guestListContainer');
@@ -155,12 +199,14 @@
         function addNewGuest() {
             const name = prompt("Имя гостя:"); if (!name) return;
             const all = getGuests(); all.push({ id: Date.now(), name, tableId: currentTable });
-            setGuests(all); renderGuestList();
+            setGuests(all); 
+            renderGuestList();
         }
 
         function deleteGuest(id) {
             if(!confirm("Удалить?")) return;
-            setGuests(getGuests().filter(g => g.id !== id)); renderGuestList();
+            setGuests(getGuests().filter(g => g.id !== id)); 
+            renderGuestList();
         }
 
         function saveAttendance() {
@@ -170,8 +216,8 @@
                 log.push({ date: activeDate, guestId: parseInt(input.dataset.id), isPresent: input.checked, tableId: currentTable });
             });
             setAttendance(log);
-            const btn = document.getElementById('saveBtn'); btn.innerText = "Готово!";
-            setTimeout(() => { closeModal('modal-table'); btn.innerText = "Сохранить"; }, 500);
+            const btn = document.getElementById('saveBtn'); btn.innerText = "Облако обновлено!";
+            setTimeout(() => { closeModal('modal-table'); btn.innerText = "Сохранить"; }, 600);
         }
 
         function renderStats() {
@@ -185,7 +231,7 @@
                 let detailsHTML = '';
                 for(let t=1; t<=12; t++) {
                     const count = dayLog.filter(r => r.tableId === t).length;
-                    if(count > 0) detailsHTML += `<div style="display:flex; justify-content:space-between;"><span>Стол ${t}</span><b>${count} чел.</b></div>`;
+                    if(count > 0) detailsHTML += `<div style="display:flex; justify-content:space-between; padding: 2px 0;"><span>Стол ${t}</span><b>${count} чел.</b></div>`;
                 }
                 const detailId = `detail-${index}`;
                 container.querySelector('.ios-list').innerHTML += `
@@ -199,8 +245,14 @@
 
         function toggleDetail(id) { document.getElementById(id).classList.toggle('open'); }
         function openStats() { renderStats(); document.getElementById('modal-stats').classList.add('active'); }
-        function changeDate(val) { activeDate = val; init(); }
-        function resetAllData() { if(confirm("Удалить всё?")) { localStorage.clear(); location.reload(); } }
+        function changeDate(val) { activeDate = val; updateDateLabel(); renderGrid(); }
+        function resetAllData() { 
+            if(confirm("Вы уверены? Все данные в ОБЛАКЕ будут удалены!")) { 
+                localStorage.clear(); 
+                db.ref('/').set(null); // Полная очистка Firebase
+                location.reload(); 
+            } 
+        }
 
         init();
     </script>
