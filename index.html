@@ -32,14 +32,16 @@
         .table-card {
             background: var(--card); border-radius: 16px; height: 90px;
             display: flex; flex-direction: column; justify-content: center; align-items: center;
-            box-shadow: 0 2px 8px rgba(0,0,0,0.03); border: 1.5px solid transparent; transition: all 0.1s;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.03); border: 2px solid transparent; transition: all 0.2s;
         }
-        .table-card.done { border-color: var(--green); }
-        .table-card.done .t-num { color: var(--green); }
+        /* Обводка только для сохраненных столов */
+        .table-card.saved { border-color: var(--green); }
+        .table-card.saved .t-num { color: var(--green); }
+        
         .t-num { font-size: 26px; font-weight: 700; color: var(--blue); }
         .t-lbl { font-size: 12px; color: var(--gray); margin-top: 2px; }
         .list-wrap { padding: 20px; flex: 1; overflow-y: auto; padding-bottom: 120px; }
-        .ios-list { background: var(--card); border-radius: 12px; overflow: hidden; }
+        .ios-list { background: var(--card); border-radius: 12px; overflow: hidden; margin-bottom: 20px; }
         .guest-row { display: flex; justify-content: space-between; align-items: center; padding: 14px 16px; border-bottom: 0.5px solid var(--separator); }
         .switch { position: relative; width: 51px; height: 31px; flex-shrink: 0; }
         .switch input { opacity: 0; width: 0; height: 0; }
@@ -54,6 +56,7 @@
         .stats-detail { display: none; background: #F8F8F8; padding: 10px 16px; font-size: 14px; color: #555; border-bottom: 0.5px solid var(--separator); }
         .stats-detail.open { display: block; }
         .count-badge { background: #E5E5EA; color: #000; padding: 4px 8px; border-radius: 6px; font-size: 14px; font-weight: 600; }
+        .del-btn { color: var(--red); border: none; background: none; font-size: 14px; padding: 5px; }
     </style>
 </head>
 <body>
@@ -90,37 +93,32 @@
             <div style="width: 40px"></div>
         </header>
         <div class="list-wrap" id="statsContent"></div>
-        <div style="text-align: center; padding-bottom: 40px;"><button onclick="resetAllData()" style="color:var(--red); background:none; border:none; font-size:14px;">Сброс данных</button></div>
     </div>
 
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
 
     <script>
-        // Инициализация Firebase
-        const firebaseConfig = {
-            databaseURL: "https://alpah-f6d4f-default-rtdb.firebaseio.com/"
-        };
+        const firebaseConfig = { databaseURL: "https://alpah-f6d4f-default-rtdb.firebaseio.com/" };
         firebase.initializeApp(firebaseConfig);
         const db = firebase.database();
 
         let currentTable = null;
         let activeDate = new Date().toISOString().split('T')[0];
         let isEditMode = false;
+        let savedTables = new Set(); // Для отслеживания нажатия "Сохранить" в текущей сессии
 
-        // Функции для работы с данными (теперь с облаком)
         function getGuests() { return JSON.parse(localStorage.getItem('alpha_guests') || '[]'); }
         function setGuests(data) { 
             localStorage.setItem('alpha_guests', JSON.stringify(data)); 
-            db.ref('guests').set(data); // Отправка в Firebase
+            db.ref('guests').set(data); 
         }
         function getAttendance() { return JSON.parse(localStorage.getItem('alpha_attendance') || '[]'); }
         function setAttendance(data) { 
             localStorage.setItem('alpha_attendance', JSON.stringify(data)); 
-            db.ref('attendance').set(data); // Отправка в Firebase
+            db.ref('attendance').set(data); 
         }
 
-        // Синхронизация: слушаем изменения в базе данных
         function syncWithFirebase() {
             db.ref('/').on('value', (snapshot) => {
                 const data = snapshot.val();
@@ -148,11 +146,10 @@
 
         function renderGrid() {
             const grid = document.getElementById('tablesGrid'); grid.innerHTML = '';
-            const log = getAttendance();
-            const activeTables = new Set(log.filter(r => r.date === activeDate && r.isPresent).map(r => r.tableId));
             for (let i = 1; i <= 12; i++) {
                 const btn = document.createElement('button');
-                btn.className = `table-card ${activeTables.has(i) ? 'done' : ''}`;
+                // Обводка только если ID стола есть в списке сохраненных
+                btn.className = `table-card ${savedTables.has(i) ? 'saved' : ''}`;
                 btn.innerHTML = `<span class="t-num">${i}</span><span class="t-lbl">Стол</span>`;
                 btn.onclick = () => openTable(i);
                 grid.appendChild(btn);
@@ -183,12 +180,18 @@
             const container = document.getElementById('guestListContainer');
             let guests = getGuests().filter(g => g.tableId === currentTable).sort((a,b) => a.name.localeCompare(b.name));
             const log = getAttendance(); container.innerHTML = '';
+            
             guests.forEach(guest => {
                 const record = log.find(r => r.guestId === guest.id && r.date === activeDate);
+                // По умолчанию галочка ВСЕГДА включена (true)
                 const isChecked = record ? record.isPresent : true;
+                
                 const div = document.createElement('div'); div.className = 'guest-row';
                 if (isEditMode) {
-                    div.innerHTML = `<span>${guest.name}</span><button style="color:var(--red); border:none; background:none;" onclick="deleteGuest(${guest.id})">Удалить</button>`;
+                    div.innerHTML = `
+                        <span onclick="editGuestName(${guest.id}, '${guest.name}')" style="color:var(--blue); border-bottom:1px dashed;">${guest.name}</span>
+                        <button class="del-btn" onclick="deleteGuest(${guest.id})">Удалить</button>
+                    `;
                 } else {
                     div.innerHTML = `<span>${guest.name}</span><label class="switch"><input type="checkbox" ${isChecked ? 'checked' : ''} data-id="${guest.id}"><span class="slider"></span></label>`;
                 }
@@ -203,8 +206,20 @@
             renderGuestList();
         }
 
+        function editGuestName(id, oldName) {
+            const newName = prompt("Изменить имя:", oldName);
+            if (!newName || newName === oldName) return;
+            let all = getGuests();
+            const idx = all.findIndex(g => g.id === id);
+            if (idx !== -1) {
+                all[idx].name = newName;
+                setGuests(all);
+                renderGuestList();
+            }
+        }
+
         function deleteGuest(id) {
-            if(!confirm("Удалить?")) return;
+            if(!confirm("Удалить гостя?")) return;
             setGuests(getGuests().filter(g => g.id !== id)); 
             renderGuestList();
         }
@@ -212,20 +227,37 @@
         function saveAttendance() {
             const inputs = document.querySelectorAll('#guestListContainer input[type="checkbox"]');
             let log = getAttendance().filter(r => !(r.date === activeDate && r.tableId === currentTable));
+            
             inputs.forEach(input => {
-                log.push({ date: activeDate, guestId: parseInt(input.dataset.id), isPresent: input.checked, tableId: currentTable });
+                log.push({ 
+                    date: activeDate, 
+                    guestId: parseInt(input.dataset.id), 
+                    isPresent: input.checked, 
+                    tableId: currentTable 
+                });
             });
+            
             setAttendance(log);
+            savedTables.add(currentTable); // Помечаем стол как сохраненный (для обводки)
+            
             const btn = document.getElementById('saveBtn'); btn.innerText = "Облако обновлено!";
-            setTimeout(() => { closeModal('modal-table'); btn.innerText = "Сохранить"; }, 600);
+            setTimeout(() => { 
+                closeModal('modal-table'); 
+                btn.innerText = "Сохранить"; 
+            }, 600);
         }
 
         function renderStats() {
             const container = document.getElementById('statsContent');
             const log = getAttendance().filter(r => r.isPresent);
             const uniqueDates = [...new Set(log.map(i => i.date))].sort().reverse();
-            if (uniqueDates.length === 0) { container.innerHTML = '<center style="padding:40px; color:#999">Истории пока нет</center>'; return; }
-            container.innerHTML = '<div class="ios-list">';
+            
+            if (uniqueDates.length === 0) { 
+                container.innerHTML = '<center style="padding:40px; color:#999">Истории пока нет</center>'; 
+                return; 
+            }
+            
+            container.innerHTML = '';
             uniqueDates.forEach((date, index) => {
                 const dayLog = log.filter(r => r.date === date);
                 let detailsHTML = '';
@@ -233,25 +265,37 @@
                     const count = dayLog.filter(r => r.tableId === t).length;
                     if(count > 0) detailsHTML += `<div style="display:flex; justify-content:space-between; padding: 2px 0;"><span>Стол ${t}</span><b>${count} чел.</b></div>`;
                 }
-                const detailId = `detail-${index}`;
-                container.querySelector('.ios-list').innerHTML += `
-                    <div class="guest-row" onclick="toggleDetail('${detailId}')">
-                        <span>${date.split('-').reverse().join('.')}</span>
-                        <span class="count-badge">${dayLog.length}</span>
+                
+                const wrap = document.createElement('div'); wrap.className = 'ios-list';
+                wrap.innerHTML = `
+                    <div class="guest-row">
+                        <div onclick="toggleDetail('detail-${index}')" style="flex:1">
+                            <span>${date.split('-').reverse().join('.')}</span>
+                            <span class="count-badge" style="margin-left:10px">${dayLog.length}</span>
+                        </div>
+                        <button class="del-btn" onclick="deleteStatsDay('${date}')">❌</button>
                     </div>
-                    <div id="${detailId}" class="stats-detail">${detailsHTML}</div>`;
+                    <div id="detail-${index}" class="stats-detail">${detailsHTML}</div>
+                `;
+                container.appendChild(wrap);
             });
+        }
+
+        function deleteStatsDay(date) {
+            if(!confirm("Удалить статистику за " + date + "?")) return;
+            let log = getAttendance();
+            let newLog = log.filter(r => r.date !== date);
+            setAttendance(newLog);
+            renderStats();
         }
 
         function toggleDetail(id) { document.getElementById(id).classList.toggle('open'); }
         function openStats() { renderStats(); document.getElementById('modal-stats').classList.add('active'); }
-        function changeDate(val) { activeDate = val; updateDateLabel(); renderGrid(); }
-        function resetAllData() { 
-            if(confirm("Вы уверены? Все данные в ОБЛАКЕ будут удалены!")) { 
-                localStorage.clear(); 
-                db.ref('/').set(null); // Полная очистка Firebase
-                location.reload(); 
-            } 
+        function changeDate(val) { 
+            activeDate = val; 
+            savedTables.clear(); // При смене даты сбрасываем обводку, так как это новый ввод
+            updateDateLabel(); 
+            renderGrid(); 
         }
 
         init();
