@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Alpha App</title>
+    <style>
+        :root {
+            --bg: #F2F2F7; --card: #FFFFFF; --blue: #007AFF; --green: #34C759;
+            --red: #FF3B30; --gray: #8E8E93; --separator: #C6C6C8;
+        }
+        body {
+            font-family: -apple-system, sans-serif; background-color: var(--bg);
+            margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; overflow-x: hidden;
+        }
+        .view-home { min-height: 100vh; padding-bottom: 40px; }
+        .modal-view {
+            position: fixed; inset: 0; background: var(--bg); z-index: 100;
+            transform: translateY(100%); transition: transform 0.35s cubic-bezier(0.165, 0.84, 0.44, 1);
+            display: flex; flex-direction: column;
+        }
+        .modal-view.active { transform: translateY(0); }
+        header {
+            padding: 14px 20px; background: rgba(242, 242, 247, 0.95); backdrop-filter: blur(10px);
+            position: sticky; top: 0; z-index: 50; border-bottom: 0.5px solid rgba(0,0,0,0.1);
+            display: flex; justify-content: space-between; align-items: center; height: 44px;
+        }
+        h1 { font-size: 28px; font-weight: 800; margin: 0; }
+        .date-btn { background: rgba(118, 118, 128, 0.12); color: var(--blue); font-weight: 500; padding: 6px 12px; border-radius: 8px; font-size: 15px; border: none; position: relative; }
+        .date-input-hidden { position: absolute; top: 0; left: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+        .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; padding: 20px; }
+        .table-card {
+            background: var(--card); border-radius: 16px; height: 90px;
+            display: flex; flex-direction: column; justify-content: center; align-items: center;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.03); border: 1.5px solid transparent; transition: all 0.1s;
+        }
+        .table-card.done { border-color: var(--green); }
+        .table-card.done .t-num { color: var(--green); }
+        .t-num { font-size: 26px; font-weight: 700; color: var(--blue); }
+        .t-lbl { font-size: 12px; color: var(--gray); margin-top: 2px; }
+        .list-wrap { padding: 20px; flex: 1; overflow-y: auto; padding-bottom: 120px; }
+        .ios-list { background: var(--card); border-radius: 12px; overflow: hidden; }
+        .guest-row { display: flex; justify-content: space-between; align-items: center; padding: 14px 16px; border-bottom: 0.5px solid var(--separator); }
+        .switch { position: relative; width: 51px; height: 31px; flex-shrink: 0; }
+        .switch input { opacity: 0; width: 0; height: 0; }
+        .slider { position: absolute; inset: 0; background-color: #E9E9EA; transition: .3s; border-radius: 34px; }
+        .slider:before { position: absolute; content: ""; height: 27px; width: 27px; left: 2px; bottom: 2px; background: white; border-radius: 50%; transition: .3s; }
+        input:checked + .slider { background-color: var(--green); }
+        input:checked + .slider:before { transform: translateX(20px); }
+        .fab-bar { position: fixed; bottom: 0; left: 0; right: 0; background: rgba(255,255,255,0.9); backdrop-filter: blur(20px); padding: 12px 20px 30px; border-top: 0.5px solid rgba(0,0,0,0.1); display: flex; gap: 12px; z-index: 101; }
+        .btn { flex: 1; padding: 14px; border-radius: 12px; border: none; font-size: 17px; font-weight: 600; }
+        .btn-main { background: var(--blue); color: white; }
+        .btn-sec { background: #E5E5EA; color: var(--blue); }
+        .stats-detail { display: none; background: #F8F8F8; padding: 10px 16px; font-size: 14px; color: #555; border-bottom: 0.5px solid var(--separator); }
+        .stats-detail.open { display: block; }
+        .count-badge { background: #E5E5EA; color: #000; padding: 4px 8px; border-radius: 6px; font-size: 14px; font-weight: 600; }
+    </style>
+</head>
+<body>
+
+    <div class="view-home">
+        <header>
+            <h1>Alpha</h1>
+            <div class="date-btn-wrapper">
+                <button class="date-btn" id="dateBtnLabel">Сегодня</button>
+                <input type="date" id="datePicker" class="date-input-hidden" onchange="changeDate(this.value)">
+            </div>
+        </header>
+        <div class="grid" id="tablesGrid"></div>
+        <div style="padding: 20px;"><button onclick="openStats()" class="btn btn-sec" style="width: 100%;">История и Статистика</button></div>
+    </div>
+
+    <div id="modal-table" class="modal-view">
+        <header>
+            <button onclick="closeModal('modal-table')" style="background:none; border:none; color:var(--blue); font-size:17px;">Назад</button>
+            <h2 id="tableTitle">Стол</h2>
+            <button onclick="toggleEditMode()" style="background:none; border:none; color:var(--blue); font-size:17px;" id="editBtn">Изм.</button>
+        </header>
+        <div class="list-wrap">
+            <div class="ios-list" id="guestListContainer"></div>
+            <button onclick="addNewGuest()" style="width:100%; text-align:left; padding:16px; background:none; border:none; color:var(--blue); font-size:17px;">Добавить участника...</button>
+        </div>
+        <div class="fab-bar"><button class="btn btn-main" onclick="saveAttendance()" id="saveBtn">Сохранить</button></div>
+    </div>
+
+    <div id="modal-stats" class="modal-view">
+        <header>
+            <button onclick="closeModal('modal-stats')" style="background:none; border:none; color:var(--blue); font-size:17px;">Закрыть</button>
+            <h2>Статистика</h2>
+            <div style="width: 40px"></div>
+        </header>
+        <div class="list-wrap" id="statsContent"></div>
+        <div style="text-align: center; padding-bottom: 40px;"><button onclick="resetAllData()" style="color:var(--red); background:none; border:none; font-size:14px;">Сброс данных</button></div>
+    </div>
+
+    <script>
+        let currentTable = null;
+        let activeDate = new Date().toISOString().split('T')[0];
+        let isEditMode = false;
+
+        function getGuests() { return JSON.parse(localStorage.getItem('alpha_guests') || '[]'); }
+        function setGuests(data) { localStorage.setItem('alpha_guests', JSON.stringify(data)); }
+        function getAttendance() { return JSON.parse(localStorage.getItem('alpha_attendance') || '[]'); }
+        function setAttendance(data) { localStorage.setItem('alpha_attendance', JSON.stringify(data)); }
+
+        function init() { updateDateLabel(); renderGrid(); }
+
+        function updateDateLabel() {
+            const label = document.getElementById('dateBtnLabel');
+            const today = new Date().toISOString().split('T')[0];
+            label.innerText = (activeDate === today) ? "Сегодня" : activeDate.split('-').reverse().slice(0,2).join('.');
+            label.style.color = (activeDate === today) ? "var(--blue)" : "var(--red)";
+        }
+
+        function renderGrid() {
+            const grid = document.getElementById('tablesGrid'); grid.innerHTML = '';
+            const log = getAttendance();
+            const activeTables = new Set(log.filter(r => r.date === activeDate && r.isPresent).map(r => r.tableId));
+            for (let i = 1; i <= 12; i++) {
+                const btn = document.createElement('button');
+                btn.className = `table-card ${activeTables.has(i) ? 'done' : ''}`;
+                btn.innerHTML = `<span class="t-num">${i}</span><span class="t-lbl">Стол</span>`;
+                btn.onclick = () => openTable(i);
+                grid.appendChild(btn);
+            }
+        }
+
+        function openTable(num) {
+            currentTable = num; isEditMode = false;
+            document.getElementById('editBtn').innerText = "Изм.";
+            document.getElementById('tableTitle').innerText = `Стол №${num}`;
+            renderGuestList();
+            document.getElementById('modal-table').classList.add('active');
+        }
+
+        function closeModal(id) { document.getElementById(id).classList.remove('active'); if(id === 'modal-table') renderGrid(); }
+
+        function renderGuestList() {
+            const container = document.getElementById('guestListContainer');
+            let guests = getGuests().filter(g => g.tableId === currentTable).sort((a,b) => a.name.localeCompare(b.name));
+            const log = getAttendance(); container.innerHTML = '';
+            guests.forEach(guest => {
+                const record = log.find(r => r.guestId === guest.id && r.date === activeDate);
+                const isChecked = record ? record.isPresent : true;
+                const div = document.createElement('div'); div.className = 'guest-row';
+                if (isEditMode) {
+                    div.innerHTML = `<span>${guest.name}</span><button style="color:var(--red); border:none; background:none;" onclick="deleteGuest(${guest.id})">Удалить</button>`;
+                } else {
+                    div.innerHTML = `<span>${guest.name}</span><label class="switch"><input type="checkbox" ${isChecked ? 'checked' : ''} data-id="${guest.id}"><span class="slider"></span></label>`;
+                }
+                container.appendChild(div);
+            });
+        }
+
+        function addNewGuest() {
+            const name = prompt("Имя гостя:"); if (!name) return;
+            const all = getGuests(); all.push({ id: Date.now(), name, tableId: currentTable });
+            setGuests(all); renderGuestList();
+        }
+
+        function deleteGuest(id) {
+            if(!confirm("Удалить?")) return;
+            setGuests(getGuests().filter(g => g.id !== id)); renderGuestList();
+        }
+
+        function saveAttendance() {
+            const inputs = document.querySelectorAll('#guestListContainer input[type="checkbox"]');
+            let log = getAttendance().filter(r => !(r.date === activeDate && r.tableId === currentTable));
+            inputs.forEach(input => {
+                log.push({ date: activeDate, guestId: parseInt(input.dataset.id), isPresent: input.checked, tableId: currentTable });
+            });
+            setAttendance(log);
+            const btn = document.getElementById('saveBtn'); btn.innerText = "Готово!";
+            setTimeout(() => { closeModal('modal-table'); btn.innerText = "Сохранить"; }, 500);
+        }
+
+        function renderStats() {
+            const container = document.getElementById('statsContent');
+            const log = getAttendance().filter(r => r.isPresent);
+            const uniqueDates = [...new Set(log.map(i => i.date))].sort().reverse();
+            if (uniqueDates.length === 0) { container.innerHTML = '<center style="padding:40px; color:#999">Истории пока нет</center>'; return; }
+            container.innerHTML = '<div class="ios-list">';
+            uniqueDates.forEach((date, index) => {
+                const dayLog = log.filter(r => r.date === date);
+                let detailsHTML = '';
+                for(let t=1; t<=12; t++) {
+                    const count = dayLog.filter(r => r.tableId === t).length;
+                    if(count > 0) detailsHTML += `<div style="display:flex; justify-content:space-between;"><span>Стол ${t}</span><b>${count} чел.</b></div>`;
+                }
+                const detailId = `detail-${index}`;
+                container.querySelector('.ios-list').innerHTML += `
+                    <div class="guest-row" onclick="toggleDetail('${detailId}')">
+                        <span>${date.split('-').reverse().join('.')}</span>
+                        <span class="count-badge">${dayLog.length}</span>
+                    </div>
+                    <div id="${detailId}" class="stats-detail">${detailsHTML}</div>`;
+            });
+        }
+
+        function toggleDetail(id) { document.getElementById(id).classList.toggle('open'); }
+        function openStats() { renderStats(); document.getElementById('modal-stats').classList.add('active'); }
+        function changeDate(val) { activeDate = val; init(); }
+        function resetAllData() { if(confirm("Удалить всё?")) { localStorage.clear(); location.reload(); } }
+
+        init();
+    </script>
+</body>
+</html>
