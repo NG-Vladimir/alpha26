@@ -33,9 +33,10 @@
             background: var(--card); border-radius: 16px; height: 90px;
             display: flex; flex-direction: column; justify-content: center; align-items: center;
             box-shadow: 0 2px 8px rgba(0,0,0,0.03); border: 2px solid transparent; transition: all 0.2s;
+            outline: none; -webkit-appearance: none;
         }
-        /* Обводка только для сохраненных столов */
-        .table-card.saved { border-color: var(--green); }
+        /* ЗЕЛЕНАЯ ОБВОДКА */
+        .table-card.saved { border-color: var(--green); box-shadow: 0 0 10px rgba(52, 199, 89, 0.2); }
         .table-card.saved .t-num { color: var(--green); }
         
         .t-num { font-size: 26px; font-weight: 700; color: var(--blue); }
@@ -106,7 +107,6 @@
         let currentTable = null;
         let activeDate = new Date().toISOString().split('T')[0];
         let isEditMode = false;
-        let savedTables = new Set(); // Для отслеживания нажатия "Сохранить" в текущей сессии
 
         function getGuests() { return JSON.parse(localStorage.getItem('alpha_guests') || '[]'); }
         function setGuests(data) { 
@@ -119,6 +119,7 @@
             db.ref('attendance').set(data); 
         }
 
+        // Синхронизация: когда данные в Firebase меняются, интерфейс обновляется у всех
         function syncWithFirebase() {
             db.ref('/').on('value', (snapshot) => {
                 const data = snapshot.val();
@@ -133,7 +134,6 @@
 
         function init() { 
             updateDateLabel(); 
-            renderGrid(); 
             syncWithFirebase(); 
         }
 
@@ -145,11 +145,17 @@
         }
 
         function renderGrid() {
-            const grid = document.getElementById('tablesGrid'); grid.innerHTML = '';
+            const grid = document.getElementById('tablesGrid'); 
+            grid.innerHTML = '';
+            const attendance = getAttendance();
+            
             for (let i = 1; i <= 12; i++) {
                 const btn = document.createElement('button');
-                // Обводка только если ID стола есть в списке сохраненных
-                btn.className = `table-card ${savedTables.has(i) ? 'saved' : ''}`;
+                
+                // ПРОВЕРКА: Если в логах есть запись для этого стола на эту дату
+                const isSaved = attendance.some(r => r.tableId === i && r.date === activeDate);
+                
+                btn.className = `table-card ${isSaved ? 'saved' : ''}`;
                 btn.innerHTML = `<span class="t-num">${i}</span><span class="t-lbl">Стол</span>`;
                 btn.onclick = () => openTable(i);
                 grid.appendChild(btn);
@@ -173,7 +179,6 @@
         function closeModal(id) { 
             document.getElementById(id).classList.remove('active'); 
             currentTable = null;
-            if(id === 'modal-table') renderGrid(); 
         }
 
         function renderGuestList() {
@@ -183,7 +188,7 @@
             
             guests.forEach(guest => {
                 const record = log.find(r => r.guestId === guest.id && r.date === activeDate);
-                // По умолчанию галочка ВСЕГДА включена (true)
+                // Если записи нет, по умолчанию true
                 const isChecked = record ? record.isPresent : true;
                 
                 const div = document.createElement('div'); div.className = 'guest-row';
@@ -203,7 +208,6 @@
             const name = prompt("Имя гостя:"); if (!name) return;
             const all = getGuests(); all.push({ id: Date.now(), name, tableId: currentTable });
             setGuests(all); 
-            renderGuestList();
         }
 
         function editGuestName(id, oldName) {
@@ -214,21 +218,21 @@
             if (idx !== -1) {
                 all[idx].name = newName;
                 setGuests(all);
-                renderGuestList();
             }
         }
 
         function deleteGuest(id) {
             if(!confirm("Удалить гостя?")) return;
             setGuests(getGuests().filter(g => g.id !== id)); 
-            renderGuestList();
         }
 
         function saveAttendance() {
-            const inputs = document.querySelectorAll('#guestListContainer input[type="checkbox"]');
+            const checkboxInputs = document.querySelectorAll('#guestListContainer input[type="checkbox"]');
+            
+            // Удаляем старые записи этого стола за эту дату перед сохранением новых
             let log = getAttendance().filter(r => !(r.date === activeDate && r.tableId === currentTable));
             
-            inputs.forEach(input => {
+            checkboxInputs.forEach(input => {
                 log.push({ 
                     date: activeDate, 
                     guestId: parseInt(input.dataset.id), 
@@ -237,10 +241,13 @@
                 });
             });
             
-            setAttendance(log);
-            savedTables.add(currentTable); // Помечаем стол как сохраненный (для обводки)
+            // Если гостей нет вообще, но нажали сохранить - создаем пустую метку "стол обработан"
+            // Но в данном коде логика завязана на наличии гостей.
             
-            const btn = document.getElementById('saveBtn'); btn.innerText = "Облако обновлено!";
+            setAttendance(log);
+            
+            const btn = document.getElementById('saveBtn'); 
+            btn.innerText = "Облако обновлено!";
             setTimeout(() => { 
                 closeModal('modal-table'); 
                 btn.innerText = "Сохранить"; 
@@ -291,9 +298,9 @@
 
         function toggleDetail(id) { document.getElementById(id).classList.toggle('open'); }
         function openStats() { renderStats(); document.getElementById('modal-stats').classList.add('active'); }
+        
         function changeDate(val) { 
             activeDate = val; 
-            savedTables.clear(); // При смене даты сбрасываем обводку, так как это новый ввод
             updateDateLabel(); 
             renderGrid(); 
         }
